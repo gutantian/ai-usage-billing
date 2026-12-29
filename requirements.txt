@@ -20,7 +20,7 @@ click==8.5.1
     # via uvicorn
 confluent-kafka==2.16.2
     # via ai-usage-billing
-fastapi==0.168.3
+fastapi==0.168.5
     # via ai-usage-billing
 h11==0.16.0
     # via
@@ -46,9 +46,9 @@ prometheus-client==0.27.0
     # via prometheus-fastapi-instrumentator
 prometheus-fastapi-instrumentator==8.1.1
     # via ai-usage-billing
-psycopg==3.3.10
+psycopg==3.3.11
     # via ai-usage-billing
-psycopg-binary==3.3.10 ; implementation_name != 'pypy'
+psycopg-binary==3.3.11 ; implementation_name != 'pypy'
     # via psycopg
 pydantic==2.14.4
     # via
@@ -58,7 +58,7 @@ pydantic-core==2.50.5
     # via pydantic
 pydantic-settings==2.16.4
     # via ai-usage-billing
-python-dotenv==1.2.4
+python-dotenv==1.2.5
     # via
     #   pydantic-settings
     #   uvicorn
@@ -68,7 +68,7 @@ sqlalchemy==2.1.10
     # via
     #   ai-usage-billing
     #   alembic
-starlette==1.11.1
+starlette==1.11.2
     # via
     #   fastapi
     #   prometheus-fastapi-instrumentator
