@@ -91,3 +91,82 @@ Warning  Failed   …  Error: ImagePullBackOff
 > `kubectl rollout undo` → `deployment "billing" successfully rolled out`，`rollout history` 显示 REVISION 2→3 回退生效。
 
 ---
+
+## W1-D4/D5：Terraform 接管（2026-12-29）
+
+```text
+$ terraform apply -auto-approve        # helm_release + KafkaTopic
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+$ terraform state list
+module.billing.helm_release.billing
+module.billing.kubernetes_manifest.usage_topic[0]
+$ terraform apply -auto-approve        # 二次 apply（幂等证明）
+No changes. Your infrastructure matches the configuration.
+```
+
+数据连续性：接管过程中 `helm uninstall` 手动 release → 只删 sts/svc/secret/job（保留 PVC）→ TF 重建 PG 复用原 PVC → seed 返回 `created: false`（demo 租户存活）→ reconcile `ok: true`。
+
+## W2-D1：滚动升级与 IaC 原生回滚（2026-12-29）
+
+```text
+升级（tfvars image_tag 0.1.0→0.1.1）：
+  billing-65d6bdfd49-9dcxt  →  billing-95fbb47dd-llhck  image=ai-usage-billing:0.1.1
+  deployment "billing" successfully rolled out
+版本可观测：GET /healthz → {"status":"ok","service":"AI Usage Billing Platform","version":"0.1.1"}
+回滚（terraform apply -var image_tag=0.1.0，IaC 路径=改代码即回滚，无手工 drift）：
+  billing-75cb6887b-rqt58  image=ai-usage-billing:0.1.0   （新）
+  billing-765cc98d5f-n4h2q  image=ai-usage-billing:0.1.1   （旧，终止中）
+  ↑ 滚动窗口内双版本共存（surge 语义的直接证据）
+回滚后再次 apply（tfvars 0.1.1）→ 前进回 0.1.1。
+```
+
+## W2-D5/D6：Kafka 用量串联端到端（2026-12-29）
+
+链路：`scripts/kafka_produce_usage.py`（billing Pod 内，100 条）→ topic `billing-usage-events`（3 分区/RF=3/minISR=2，由 Terraform `kubernetes_manifest` 纳管）→ `app/usage_consumer.py`（Deployment，成功投递后才提交偏移）→ `/v1/usage/events` 幂等入账。
+
+```text
+consumer 日志：
+  delivered 50 events: billed=50 duplicate=0 rejected=0 failed=0
+  batch of 50 events delivered; committing offsets      （×2 批）
+入账核对：count = 100；钱包 $200 → $199.3256298（GPU 秒精确扣费）
+对账：ok=true，无 issues/warnings
+```
+
+**消费 lag 演练**（kill consumer → 制造积压 → 自动恢复 → 追平）：
+
+```text
+kill 后生产 60 条 → 分区 lag：20 / 19 / 21（合计 60，consumer 不在线）
+deployment "billing-consumer" successfully rolled out（自愈重建）
+45 秒后 lag：0 / 0 / 0（全部追平）；reconcile ok=true
+```
+
+## CI 首跑（GitHub Actions，2026-12-29）
+
+```text
+✓ Lint (ruff / helm / terraform)   16s     ✓ Demo flow    11s
+✓ Tests (pytest + coverage)        22s     ✓ Kind cluster smoke  2m5s  ← CI 里真实装 Chart + 9 步冒烟
+✗ Security scan                    —— trivy-action@0.28.0 已从 marketplace 消失
+✓ Build & push image (GHCR)        34s     → 修复：合并 Dependabot 的 0.36.0 PR（其 CI 绿）
+Dependabot 提 7 个升级 PR，CI 拦下 5 个不兼容项（build-push-action v7 / setup-helm v5 /
+python 3.15-slim / setup-terraform v4 / login-action v4）——门禁价值直接演示。
+branch protection：5 个必需检查 + 1 approve + 禁 force push（.github/branch-protection.json）
+```
+
+## 踩坑实录（环境与配置，面试"排障"素材）
+
+| # | 现象 | 根因 | 修复 |
+|---|---|---|---|
+| 1 | `postgres:16-alpine` 拉取超时 | 默认加速源 `docker.1ms.run` 卡死（5 分钟零事件） | daocloud 直拉 + retag；WSL Docker 配 `registry-mirrors` |
+| 2 | 新 Pod 全部卡 `ContainerCreating`：`failed to get sandbox image "rancher/mirrored-pause:3.6"` → `proxyconnect tcp: lookup host.k3d.internal: no such host` | **四层嵌套根因**：① 节点 env 固化 `HTTPS_PROXY=http://host.k3d.internal:18080`（建集群时的老中继端口）；② `host.k3d.internal` 不在节点 /etc/hosts；③ WSL 主机 ufw（INPUT DROP）拦容器网段→宿主端口；④ WSL 内 127.0.0.1:18080 被无关容器的 docker-proxy 占用 | `fix-node-proxy.sh` 四步修复：WSL 用户态中继（绑定网桥 IP 172.27.0.1:18080 → Windows 网关 Clash 7890，全程绕开 Windows 防火墙）+ 4 节点 hosts 补解析 + `wsl -u root` 放行 iptables INPUT（172.27.0.0/24→18080）+ 验证脚本 |
+| 2b | 全节点 `DiskPressure` taint，一切调度被拒 | k3d 往 4 节点各复制一份镜像 + docker 宿主侧再存一份，磁盘 84-85% 触碰驱逐线（这也正是 kubelet image-GC 疯狂清镜像的元凶——症状在镜像、根因在磁盘） | `docker-disk-cleanup.sh`：删已导入节点的宿主副本 + `docker image prune --filter until=48h`（11月未用镜像 5.2GB）→ 74%；并 `fix-disable-image-gc.sh` 关闭节点镜像 GC（阈值 100%） |
+| 3 | KafkaTopic 永不 READY（CLUSTER 列为空） | Strimzi 靠 `strimzi.io/cluster` 标签认领 topic，TF manifest 缺该标签 | 模块补 label（`fix(chart,iac)` commit） |
+| 4 | `kubectl exec deploy/billing` 落进 consumer 容器（CLI 对账看到空 SQLite） | API Deployment **selector** 未收紧 `component: api`，与 consumer Deployment 的 selector 重叠（还可能互相收养 Pod 的生产隐患） | chart 0.2.1 selector 收紧（select 不可变 → 删 deploy 重建） |
+| 5 | trivy-action 版本消失导致 CI 红 | marketplace tag 下架 | 合并 Dependabot 升级 PR |
+| 6 | docker build 内 pip 失败 | WSL 为 **NAT 模式**（非笔记里的 mirrored），build 容器既到不了 PyPI 也到不了 127.0.0.1 代理 | 走 NAT 网关 IP 的 Clash（`--build-arg HTTPS_PROXY=http://172.31.32.1:7890`），实测四站点全通 |
+| 7 | 监控 ns 卡 Terminating 19 分钟 | 失败安装留下的 finalizer | `replace --raw .../finalize` 移除 |
+| 8 | k3d API server 读 kubelet 日志/执行 exec 走死代理 502 | 同坑 2 的代理链路 | `crictl` 经节点容器直读（`logs-consumer.sh`） |
+| 9 | 节点写入配置"成功"但内容为空（registries.yaml/kubelet-arg 先后"未生效"） | `docker exec` 不带 `-i` 时 heredoc 不进 stdin，`cat >` 落成空文件 | 一律 `docker exec -i`；写入后必 cat 回显验证 |
+| 10 | `wsl -u root` 下 kubectl 显示 kind 集群节点 | root 与普通用户的 ~/.kube/config 不同、current-context 不同 | 修 root 配置或始终用普通用户跑 kubectl；root 只用于 iptables/docker |
+
+---
+
