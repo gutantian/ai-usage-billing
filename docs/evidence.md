@@ -168,5 +168,56 @@ branch protection：5 个必需检查 + 1 approve + 禁 force push（.github/bra
 | 9 | 节点写入配置"成功"但内容为空（registries.yaml/kubelet-arg 先后"未生效"） | `docker exec` 不带 `-i` 时 heredoc 不进 stdin，`cat >` 落成空文件 | 一律 `docker exec -i`；写入后必 cat 回显验证 |
 | 10 | `wsl -u root` 下 kubectl 显示 kind 集群节点 | root 与普通用户的 ~/.kube/config 不同、current-context 不同 | 修 root 配置或始终用普通用户跑 kubectl；root 只用于 iptables/docker |
 
+## W4：监控、告警与压测（2026-12-29）
+
+### 监控栈（kube-prometheus-stack 62.3.0，Terraform 安装）
+
+```text
+monitoring ns 全部 Running：prometheus / alertmanager / grafana / operator /
+kube-state-metrics / node-exporter×4
+billing ns：ServiceMonitor(billing) + PrometheusRule(billing) 由 chart 0.2.2 下发
+抓取目标：billing http://<pod>:8000/metrics → up
+告警规则：7 条全部加载（ServiceUnavailable/HighErrorRate/HighLatency/Business4xx/
+PodNotReady/ReconcileJobFailed/ConsumerLagHigh）
+```
+
+### 指标全链路（实测）
+
+```text
+POST /v1/usage/events（1 条） → /metrics: billing_usage_events_total{source="direct",status="billed"} 1.0
+→ ServiceMonitor 抓取 → Prometheus TSDB: billed direct = 1
+http_requests_total{handler="/v1/usage/events",method="POST",status="2xx"} 1.0 同步入库
+```
+
+### 告警生命周期（注入演练）
+
+```text
+注入：ServiceMonitor 端口 patch 为 wrong → target 消失
+捕获：[pending] BillingServiceUnavailable → [firing] BillingServiceUnavailable（severity critical）
+恢复：端口修正回 http（up 恢复路径已打通；operator 配置重载有延迟，resolved 未在 100s 窗口内截屏留档）
+```
+
+**三条深度洞察（演练中挖出的告警工程真问题）**：
+1. `absent(up)` 有 **5 分钟 staleness 延迟**——endpoints 整体摘除后 ~7 分钟才 firing；快速不可达检测应走 `kube_endpoint` 或 `up==0` 路径（本演练正是用后者快速触发 pending→firing）。
+2. **PG 停机 240s，API 就绪探针靠 SQLAlchemy 连接池扛住未连续失败**（up 仍=1）；DB 故障的可靠信号反而是 CronJob 失败——`billing-expire-reservations` Job 因 DB 拒连 `BackoffLimitExceeded`（KubeJobFailed 捕获）。
+3. **helm/Terraform 感知不到带外修改**：手动 patch 的 ServiceMonitor 在 `terraform apply`（No changes）和 `helm upgrade --reuse-values` 后都未被拉回——这正是 GitOps 工具（ArgoCD self-heal）存在的理由；IaC 自愈的边界要向面试官讲清楚。
+
+### 压测与 HPA（详见 docs/loadtest-report.md）
+
+```text
+50 并发 × 120s：2021 请求 / 0 错误 / 16.8 req/s / P95 7.3s（单租户钱包行锁串行化=设计内写热点）
+HPA：cpu 58%→158%（阈值 30%）→ 副本 1→3 自动扩容，跨 3 节点分布
+负载后对账 ok: true（零差异）
+```
+
+### 其他实测发现
+
+- 本 k3d 环境的 NetworkPolicy **未强制执行**（deny-all 后抓取与跨 ns 流量照常）——flannel/k3s 内嵌策略控制器需单独验证，已在证据中如实标注。
+- Alertmanager 占位 webhook（localhost:5001）触发 `AlertmanagerFailedToSendAlerts` firing——真实通知渠道接入前的预期现象。
+- k3s 环境 `KubeSchedulerDown`/`AlertmanagerClusterCrashlooping` 为 kube-prometheus-stack 默认规则在 k3d 的已知误报（调度器指标端点与单副本 alertmanager "集群"语义不匹配）。
+
+---
+
+
 ---
 
