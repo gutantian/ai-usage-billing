@@ -7,7 +7,7 @@ install:
 
 lock:
 	uv lock
-	uv export --no-dev --no-hashes --no-emit-project --extra postgres --output-file requirements.txt
+	uv export --no-dev --no-hashes --no-emit-project --extra postgres --extra kafka --output-file requirements.txt
 
 migrate:
 	$(PYTHON) -m app.cli init-db

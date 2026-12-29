@@ -24,6 +24,7 @@ from ..constants import (
     gen_id,
 )
 from ..errors import BillingError, insufficient_funds
+from ..metrics import inc_reservation, inc_usage_event
 from ..models import (
     Alert,
     LedgerEntry,
@@ -133,6 +134,7 @@ def expire_stale_reservations(
     for reservation in stale:
         reservation.status = RESERVATION_EXPIRED
         reservation.updated_at = now
+        inc_reservation("expired")
     wallet.frozen_nano -= total
     wallet.updated_at = now
     session.flush()
@@ -217,6 +219,7 @@ def authorize(
     wallet.updated_at = now
     session.flush()
     refresh_balance_alerts(session, wallet, now)
+    inc_reservation("held")
     return reservation, wallet, False
 
 
@@ -246,6 +249,7 @@ def release_reservation(
     wallet.updated_at = now
     session.flush()
     refresh_balance_alerts(session, wallet, now)
+    inc_reservation("released")
     return reservation, wallet, False
 
 
@@ -286,6 +290,7 @@ def _settle_reserved_usage(
     reservation.actual_amount_nano = amount
     reservation.status = RESERVATION_CAPTURED
     reservation.updated_at = now
+    inc_reservation("captured")
 
     event.model = reservation.model
     event.input_tokens = quantities.get("input_tokens", 0)
@@ -324,6 +329,7 @@ def _settle_reserved_usage(
     reservation.usage_event_id = event.id
     session.flush()
     refresh_balance_alerts(session, wallet, now)
+    inc_usage_event("billed", "reservation")
     return event
 
 
@@ -429,6 +435,7 @@ def _ingest_reserved_event(
     occurred_at = to_naive_utc(payload.occurred_at) or now
     existing = _find_event(session, tenant.id, payload.event_id)
     if existing is not None and existing.status == EVENT_BILLED:
+        inc_usage_event("duplicate", "reservation")
         return existing, True
 
     if existing is not None:
@@ -510,6 +517,7 @@ def _ingest_reserved_event(
         event.error = exc.code
         event.processed_at = utcnow()
         session.flush()
+        inc_usage_event(event.status, "reservation")
         return event, False
 
 
@@ -520,6 +528,7 @@ def _ingest_direct_event(
     occurred_at = to_naive_utc(payload.occurred_at) or now
     existing = _find_event(session, tenant.id, payload.event_id)
     if existing is not None and existing.status == EVENT_BILLED:
+        inc_usage_event("duplicate", "direct")
         return existing, True
 
     if existing is not None:
@@ -576,6 +585,7 @@ def _ingest_direct_event(
             event.error = "insufficient_funds"
             event.processed_at = now
             session.flush()
+            inc_usage_event("rejected", "direct")
             return event, False
 
         entry, created = record_ledger_entry(
@@ -601,12 +611,14 @@ def _ingest_direct_event(
         event.processed_at = now
         event.ledger_entry_id = entry.id
         session.flush()
+        inc_usage_event("billed", "direct")
         return event, False
     except BillingError as exc:
         event.status = EVENT_REJECTED if exc.code == "insufficient_funds" else EVENT_FAILED
         event.error = exc.code
         event.processed_at = utcnow()
         session.flush()
+        inc_usage_event(event.status, "direct")
         return event, False
 
 

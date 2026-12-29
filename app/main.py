@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import get_settings
 from .errors import BillingError
+from .metrics import setup_metrics
 from .routers import admin, health, tenant
 
 logger = logging.getLogger("billing")
@@ -115,6 +116,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(admin.router)
     app.include_router(tenant.router)
+    setup_metrics(app)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     @app.get("/", include_in_schema=False)
