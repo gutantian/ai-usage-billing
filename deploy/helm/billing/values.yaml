@@ -1,0 +1,62 @@
+# 默认值面向本地 Kind/K3s 演示；生产请覆盖 adminToken / postgres.password 或使用外部数据库
+replicaCount: 1
+
+image:
+  repository: ai-usage-billing
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# 管理员 Token（生产应通过 --set 或外部 Secret 注入，不要提交真实值）
+adminToken: "dev-admin-token-change-me"
+
+config:
+  # 留空且 postgres.enabled=true 时自动使用内置 PostgreSQL Service
+  # 外部库示例：postgresql+psycopg://user:pass@pg-host:5432/billing
+  databaseUrl: ""
+  lowBalanceDefaultUsd: "5.00"
+  defaultMaxOutputTokens: "1024"
+  defaultGpuEstimateSeconds: "60"
+  reservationTtlSeconds: "600"
+
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  user: billing
+  password: billing
+  database: billing
+  storage: 1Gi
+  storageClassName: ""
+
+service:
+  type: ClusterIP
+  port: 8000
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop: ["ALL"]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

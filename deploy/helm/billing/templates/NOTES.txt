@@ -1,0 +1,13 @@
+{{ .Chart.Name }} installed as release "{{ .Release.Name }}".
+
+1. Port-forward the billing service:
+   kubectl port-forward svc/{{ include "billing.fullname" . }} 8000:{{ .Values.service.port }}
+
+2. Open the console at http://127.0.0.1:8000/ and login with admin token:
+   {{ .Values.adminToken }}
+
+3. (Optional) Seed demo data:
+   kubectl exec -it deploy/{{ include "billing.fullname" . }} -- python -m app.cli seed
+
+4. (Optional) Run reconciliation:
+   kubectl exec -it deploy/{{ include "billing.fullname" . }} -- python -m app.cli reconcile
