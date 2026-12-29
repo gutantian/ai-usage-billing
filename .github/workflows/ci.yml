@@ -54,7 +54,7 @@ jobs:
         run: helm template billing deploy/helm/billing > /dev/null
 
       - name: Install Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           # 不需要云凭证；关闭 wrapper 以便 run 步骤里正常处理 stdout/exit code
           terraform_wrapper: false
