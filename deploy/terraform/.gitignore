@@ -1,0 +1,15 @@
+# Terraform 本地产物不入库；.terraform.lock.hcl 保留入库以锁定 provider 版本。
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+# 敏感值只放本地（模板见 terraform.tfvars.example）
+terraform.tfvars
+terraform.tfvars.json
+*.auto.tfvars
+*.auto.tfvars.json

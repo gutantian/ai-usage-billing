@@ -1,0 +1,30 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# local-k3d 环境变量示例
+# 用法：复制为 terraform.tfvars（已被 deploy/terraform/.gitignore 忽略）填真实值，
+#       或用环境变量注入：TF_VAR_admin_token=xxx terraform plan
+# 敏感值（★）一律不入库：不提交 terraform.tfvars，不写进示例文件真实值。
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── 集群 ──
+kubeconfig = "~/.kube/config" # WSL 内默认；k3d kubeconfig 路径按实际环境调整
+
+# ── billing ──
+image_tag = "0.1.0" # 需先 docker build + k3d image import 同名 tag
+
+admin_token       = "REPLACE_ME_ADMIN_TOKEN"    # ★ 敏感：管理接口 X-Admin-Token
+postgres_password = "REPLACE_ME_PG_PASSWORD"    # ★ 敏感：内置 PostgreSQL 密码
+consumer_api_key  = null                        # ★ 敏感：consumer 启用后才需要
+
+# 透传给 chart 的附加 values（chart 0.2.0 新开关；浅合并，右侧优先），
+# 键名以 chart 0.2.0 的 values.yaml 为准：
+# billing_helm_values = {
+#   consumer    = { enabled = true, apiKey = "REPLACE_ME" }
+#   autoscaling = { enabled = true }
+#   monitoring  = { enabled = true }
+# }
+
+# ── observability（默认不装）──
+enable_observability   = false
+grafana_admin_password = "REPLACE_ME_GRAFANA_PASSWORD" # ★ 敏感：enable_observability=true 时必填
+
+# observability_values = {} # kube-prometheus-stack 附加 values（可选）

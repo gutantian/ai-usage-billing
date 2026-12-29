@@ -1,0 +1,17 @@
+# Terraform CLI 配置覆盖（仅 WSL 侧 init 时通过环境变量临时启用）：
+#   TF_CLI_CONFIG_FILE=/mnt/d/work_space/lot_flare/lab/jifei_project/deploy/terraform/cli-config-direct.tfrc \
+#   HTTPS_PROXY=http://127.0.0.1:7890 HTTP_PROXY=http://127.0.0.1:7890 terraform init
+#
+# 背景：本机 WSL 的 ~/.terraformrc 把 provider 安装限制为 filesystem_mirror
+# （/mnt/d/work_space/tools/terraform/plugin-cache，为 Terraform 004 课程准备的
+#  alicloud/aws 等离线缓存），且 exclude 了 registry 直连——缓存里没有
+#  hashicorp/kubernetes 与 hashicorp/helm，因此默认配置下 init 必然失败。
+# 本配置保持镜像优先（命中缓存），未命中的 provider 走 direct（需要代理环境变量），
+# 下载的 provider 落在各 env 目录的 .terraform/ 内，不写共享缓存。
+provider_installation {
+  filesystem_mirror {
+    path    = "/mnt/d/work_space/tools/terraform/plugin-cache"
+    include = ["registry.terraform.io/*/*"]
+  }
+  direct {}
+}

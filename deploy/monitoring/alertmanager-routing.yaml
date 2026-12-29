@@ -1,0 +1,59 @@
+# Alertmanager 路由与收敛配置
+#
+# 用法：本文件不直接 kubectl apply，而是经 Terraform 透传给 kube-prometheus-stack
+# 的 alertmanager.config（见 deploy/terraform/envs/local-k3d/main.tf 的
+# local.observability_values：yamldecode(file(...))）。alertmanager.config 会
+# **整体替换** chart 默认路由，所以本文件必须自包含 global/route/receivers。
+#
+# 收敛策略（为什么这么配）：
+# - group_by [alertname, namespace]：同一命名空间内同名告警合并成一条通知。
+#   不按 instance/pod 分组，避免"某次 pod 重启引发连环告警轰炸"；保留 namespace
+#   维度，值班一眼看出影响面（billing vs kafka vs monitoring）。
+# - group_wait 30s：首条告警触发后先等 30s 收拢同批关联告警（如服务重启时
+#   ServiceUnavailable + HighErrorRate 几乎同时触发），减少碎片通知。
+# - group_interval 5m：同组后续**新增**告警最快 5 分钟后再通知，防止高频抖动刷屏。
+# - repeat_interval 4h：未恢复的告警每 4 小时重发一次。本地/值班场景一个班次内
+#   最多提醒 2 次，平衡"别骚扰"与"别遗忘"；critical 长期未恢复超过 8h 说明升级
+#   处置没生效，应人工介入而不是靠通知频率解决。
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default-log # 兜底路由：未匹配到 severity 的告警
+  group_by: ["alertname", "namespace"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # critical（资损/服务不可用）：走高优先级通道，值班立即响应
+    - matchers:
+        - severity = "critical"
+      receiver: critical-log
+      # 如需更快催办可在子路由覆盖：repeat_interval: 1h
+    # 其余（warning 等）：默认通道，当日处理
+    - matchers:
+        - severity =~ "warning|info"
+      receiver: default-log
+
+receivers:
+  # 占位 webhook：本地调试（nc/python 起个 5001 端口收 POST 即可看告警内容）。
+  # 生产替换为企业微信/钉钉/邮件 webhook URL（url + send_resolved 保留）。
+  - name: default-log
+    webhook_configs:
+      - url: "http://localhost:5001/"
+        send_resolved: true # 告警恢复时也通知，值班闭环
+  # critical 通道：生产建议接电话/短信网关或企业微信/钉钉的 @所有人 机器人，
+  # 与 default-log 区分，保证 critical 不被淹没。
+  - name: critical-log
+    webhook_configs:
+      - url: "http://localhost:5001/"
+        send_resolved: true
+
+inhibit_rules:
+  # 同一命名空间已存在 critical 时抑制 warning 级通知，进一步降噪；
+  # 如需保留 warning 上下文（如消费 lag 细节辅助定位），删除本规则即可。
+  - source_matchers:
+      - severity = "critical"
+    target_matchers:
+      - severity = "warning"
+    equal: ["namespace"]
