@@ -8,6 +8,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# 版本号由构建方注入（pydantic-settings 自动识别 BILLING_ 前缀 → /healthz 可观测）
+ARG APP_VERSION=0.0.0-dev
+ENV BILLING_APP_VERSION=${APP_VERSION}
+
 # 依赖单独一层，利用 Docker 缓存
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
