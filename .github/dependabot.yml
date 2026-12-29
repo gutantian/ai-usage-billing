@@ -1,0 +1,25 @@
+# Dependabot：pip / docker / github-actions 三组，均每周检查
+version: 2
+updates:
+  # Python 依赖：uv.lock 由 requirements.txt/pyproject 派生，
+  # dev 依赖合并为一组 PR，减少评审噪音
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      dev-deps:
+        patterns:
+          - "*"
+
+  # Dockerfile 基础镜像（python:3.12-slim）
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # GitHub Actions（actions/checkout、setup-uv、setup-helm、kind-action 等）
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

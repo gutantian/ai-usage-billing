@@ -1,0 +1,9 @@
+# ruff 独立配置（避免改动 pyproject.toml——其由并行开发代理占用）
+# 务实起步集：pyflakes（F）+ 核心 pycodestyle（E4/E7/E9）。
+# 不含 E501 行长硬校验（line-length 仅影响格式化器与隐式约定），
+# 后续可按需收紧，例如加入 I（isort）、B（bugbear）、UP 等。
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
