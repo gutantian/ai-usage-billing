@@ -60,6 +60,6 @@ variable "helm_values" {
     例如：{ monitoring = { enabled = true }, autoscaling = { enabled = true } }。
     注意：覆盖嵌套对象（image/postgres/consumer 等）时需整体提供所需的键。
   EOT
-  type        = map(any)
+  type        = any
   default     = {}
 }

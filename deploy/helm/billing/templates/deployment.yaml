@@ -17,6 +17,10 @@ spec:
   selector:
     matchLabels:
       {{- include "billing.selectorLabels" . | nindent 6 }}
+      # selector 必须与 pod 模板同步收紧到 component=api：
+      # 否则与 consumer Deployment 的 selector 重叠，kubectl/RS 会把 consumer Pod
+      # 当成 API Pod（实测踩坑：exec deploy/billing 落进 consumer 容器）。
+      app.kubernetes.io/component: api
   template:
     metadata:
       labels:

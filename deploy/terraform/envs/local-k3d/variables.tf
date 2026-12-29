@@ -46,12 +46,12 @@ variable "grafana_admin_password" {
 
 variable "billing_helm_values" {
   description = "透传给 billing chart 的附加 values（chart 0.2.0 新开关从这里下发；浅合并，右侧优先）"
-  type        = map(any)
+  type        = any
   default     = {}
 }
 
 variable "observability_values" {
   description = "透传给 kube-prometheus-stack 的附加 values（浅合并，右侧优先）"
-  type        = map(any)
+  type        = any
   default     = {}
 }

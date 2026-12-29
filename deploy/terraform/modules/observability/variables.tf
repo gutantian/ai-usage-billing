@@ -10,7 +10,7 @@ variable "values" {
     alertmanager 路由（alertmanager.config）、grafana sidecar（grafana.sidecar.dashboards）等
     从这里透传；envs/local-k3d 已默认接好这两项（复用 deploy/monitoring/ 下的文件）。
   EOT
-  type        = map(any)
+  type        = any
   default     = {}
 }
 

@@ -72,6 +72,10 @@ resource "kubernetes_manifest" "usage_topic" {
     metadata = {
       name      = "billing-usage-events"
       namespace = "kafka"
+      # Strimzi 靠该标签认领 topic（缺失则 operator 忽略、永不 Ready——实测踩坑）
+      labels = {
+        "strimzi.io/cluster" = "my-cluster"
+      }
     }
     spec = {
       topicName  = "billing-usage-events"
