@@ -351,8 +351,8 @@ Kubernetes（Kind/K3s）+ Helm Chart 位于 `deploy/helm/billing/`，说明与�
 | `docker build -t ai-usage-billing:0.1.0 .` | ✅ 已验证 | 镜像 `ai-usage-billing:0.1.0` 构建成功 |
 | 镜像冒烟（SQLite、`/readyz`、`seed`、`/admin/v1/overview`） | ✅ 已验证 | 容器内 `seed` 后总览租户数 1、价目表 v1 |
 | `helm lint` / `helm template`（Helm v3.16.4） | ✅ 已验证 | `1 chart(s) linted, 0 chart(s) failed`；`postgres.enabled=false` 外部库渲染正确 |
-| `docker compose up` 含 PostgreSQL 16 容器 | ⚠️ 未完成 | 本机 Docker Hub 拉取 `postgres:16-alpine` 超时，未能在当前网络验证；`docker-compose.yml` 已通过 config 校验与 SQLite 镜像冒烟，需在可拉取镜像的环境执行第 10 节命令并 `python -m app.cli reconcile` 复核 |
-| Kind + Helm 实际安装 | ⚠️ 未执行 | 依赖上一步 PostgreSQL 镜像可用与 Helm 安装；Chart 仅做 lint/template 静态校验 |
+| `docker compose up` 含 PostgreSQL 16 容器 | ⚠️ 未复核 | `postgres:16-alpine` 已改经 `docker.m.daocloud.io` 拉取成功；k3d/Helm 路径已完整验证（上行），Compose 路径待按第 10 节命令执行并 `reconcile` 复核 |
+| k3d + Helm 实际安装 | ✅ 已验证 | k3d 集群 `lab`（1 server + 3 agent，k3s v1.35.5）：Chart 0.2.0 `helm upgrade --install --wait` 成功（hook 迁移 Job 重试覆盖 PG 就绪窗口）；`/healthz` `/readyz` 200、seed、`scripts/smoke_cluster.sh` 9 步冒烟、`reconcile` 退出码 0 全通过；排障演练（Pod 删除重建/扩缩容/ErrImagePull+rollout undo）完成；证据见 `docs/evidence.md` |
 | Terraform 模块 | ❌ 未包含 | 属下一阶段路线，见 `docs/iac.md` |
 
 ---
