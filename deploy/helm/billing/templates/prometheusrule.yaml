@@ -1,0 +1,94 @@
+{{- /* PrometheusRule（values.monitoring.rules.enabled，默认关闭）：告警规则组 billing.rules。
+     PromQL 约定：应用指标带 podTargetLabels 复制的 app_kubernetes_io_name="billing"（见 servicemonitor.yaml）；
+     HTTP 指标名 http_request_duration_seconds_count（prometheus-fastapi-instrumentator 约定，status_code 标签）；
+     Pod/Job 状态来自 kube-state-metrics（kube_pod_* / kube_job_*）。
+     每条规则带 summary / description / runbook_url（指向仓库 docs/operations.md 锚点）。 */ -}}
+{{- if .Values.monitoring.rules.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "billing.fullname" . }}
+  labels:
+    {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+    {{- with .Values.monitoring.serviceMonitor.selector }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: billing.rules
+      rules:
+        - alert: BillingServiceUnavailable
+          expr: |
+            max(up{job=~".*billing.*"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Billing scrape targets are all down"
+            description: 'All Prometheus scrape targets for the billing service ({{ include "billing.fullname" . }}) have been down for 2 minutes: the process is unreachable or pods are not ready (/readyz failing usually means the database is unreachable).'
+            runbook_url: "https://github.com/gutantian/ai-usage-billing/blob/main/docs/monitoring.md#21-billingserviceunavailable"
+        - alert: BillingHighErrorRate
+          expr: |
+            sum(rate(http_request_duration_seconds_count{app_kubernetes_io_name="{{ include "billing.name" . }}",status_code=~"5.."}[5m]))
+              / clamp_min(sum(rate(http_request_duration_seconds_count{app_kubernetes_io_name="{{ include "billing.name" . }}"}[5m])), 1e-9) > 0.05
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Billing 5xx error ratio above 5% for 10 minutes"
+            description: 'The billing API ({{ include "billing.fullname" . }}) is serving 5xx on more than 5% of requests for 10 minutes. Check pod logs (use the rid / X-Request-ID header), /healthz, /readyz and PostgreSQL health; roll back if it started right after a release.'
+            runbook_url: "https://github.com/gutantian/ai-usage-billing/blob/main/docs/monitoring.md#22-billinghigherrorrate"
+        - alert: BillingHighLatency
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{app_kubernetes_io_name="{{ include "billing.name" . }}"}[5m]))) > 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Billing request latency p95 above 1s for 10 minutes"
+            description: 'Request latency p95 of the billing API ({{ include "billing.fullname" . }}) exceeded 1s for 10 minutes. Compare with the Locust baseline (docs/loadtest-report.md), check pod CPU/memory against limits and database lock contention.'
+            runbook_url: "https://github.com/gutantian/ai-usage-billing/blob/main/docs/monitoring.md#23-billinghighlatency"
+        - alert: BillingBusiness4xxRate
+          expr: |
+            sum(rate(http_request_duration_seconds_count{app_kubernetes_io_name="{{ include "billing.name" . }}",status_code=~"402|409|503"}[5m])) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Billing business error rate (402/409/503) above 0.1 req/s"
+            description: 'Sustained business errors on the billing API ({{ include "billing.fullname" . }}): 402 insufficient_funds / 409 conflict / 503 upstream_failure. Inspect tenant balances and alerts, and check gateway upstream health.'
+            runbook_url: "https://github.com/gutantian/ai-usage-billing/blob/main/docs/operations.md#4-告警处置"
+        - alert: BillingPodNotReady
+          expr: |
+            kube_pod_status_ready{condition="false",namespace="{{ .Release.Namespace }}"} == 1
+            and on (namespace, pod)
+            kube_pod_labels{namespace="{{ .Release.Namespace }}",label_app_kubernetes_io_name="{{ include "billing.name" . }}"}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Billing pod has been NotReady for 5 minutes"
+            description: 'A pod of the billing chart (app.kubernetes.io/name={{ include "billing.name" . }}, namespace {{ .Release.Namespace }}) is stuck NotReady. Check pod events, readiness probe failures (/readyz) and database connectivity.'
+            runbook_url: "https://github.com/gutantian/ai-usage-billing/blob/main/docs/operations.md#1-启动与健康检查"
+        - alert: BillingReconcileJobFailed
+          expr: |
+            kube_job_failed{namespace="{{ .Release.Namespace }}",job_name=~"{{ include "billing.fullname" . }}-reconcile.*"} > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Billing reconcile CronJob has failed"
+            description: 'The reconcile job ({{ include "billing.fullname" . }}-reconcile) exited non-zero (issue found, exit code 1). Run the reconcile CLI/API and follow the issue-code triage table; never patch wallet balances directly.'
+            runbook_url: "https://github.com/gutantian/ai-usage-billing/blob/main/docs/operations.md#3-对账与故障定位"
+        - alert: BillingConsumerLagHigh
+          expr: |
+            kafka_consumergroup_lag{group="{{ .Values.consumer.kafka.groupId }}"} > 100
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Kafka consumer group lag above 100 messages"
+            description: 'The usage consumer group {{ .Values.consumer.kafka.groupId }} has more than 100 lagged messages on topic {{ .Values.consumer.kafka.topic }} for over 2 minutes. Check the consumer deployment ({{ include "billing.fullname" . }}-consumer) and Kafka broker health.'
+            runbook_url: "https://github.com/gutantian/ai-usage-billing/blob/main/docs/operations.md#9-日志监控与容量建议"
+{{- end }}

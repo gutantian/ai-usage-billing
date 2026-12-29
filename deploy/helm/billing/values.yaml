@@ -1,5 +1,13 @@
 # 默认值面向本地 Kind/K3s 演示；生产请覆盖 adminToken / postgres.password 或使用外部数据库
+#
+# 0.2.0 变化（默认渲染行为与 0.1.0 等价，仅迁移方式改变）：
+# - 数据库迁移从 Deployment initContainer 改为 pre-install/pre-upgrade hook Job
+#   （templates/migrate-job.yaml），多副本扩容时不会再并发执行 Alembic 迁移（docs/iac.md §2.2）。
+# - 新增 autoscaling / pdb / networkPolicy / consumer / monitoring / cronJobs 开关，
+#   默认全部关闭，按需 --set 开启。
+
 replicaCount: 1
+# 注意：autoscaling.enabled=true 时 Deployment 不再写死 replicas，副本数交由 HPA 管理
 
 image:
   repository: ai-usage-billing
@@ -16,6 +24,8 @@ adminToken: "dev-admin-token-change-me"
 config:
   # 留空且 postgres.enabled=true 时自动使用内置 PostgreSQL Service
   # 外部库示例：postgresql+psycopg://user:pass@pg-host:5432/billing
+  # postgres.enabled=false 且留空时回退容器内 SQLite（sqlite:////app/data/billing.db，
+  # 仅用于静态渲染/冒烟，容器内文件不持久化）；生产必须显式指向外部 PostgreSQL
   databaseUrl: ""
   lowBalanceDefaultUsd: "5.00"
   defaultMaxOutputTokens: "1024"
@@ -23,6 +33,11 @@ config:
   reservationTtlSeconds: "600"
 
 postgres:
+  # 内置 PostgreSQL 仅供本地演示；生产使用外部托管 PG（enabled=false + config.databaseUrl）
+  # 实现说明：为保证迁移 hook Job 能在应用之前连上数据库，内置 PG 以 pre-hook 方式创建
+  # （先于 migrate Job），因此每次 helm upgrade 会重启 PG（数据保留在 PVC 中）；
+  # helm uninstall 不会清理 hook 资源，卸载后请手动删除：
+  #   kubectl -n <namespace> delete sts,svc,secret -l app.kubernetes.io/instance=<release>
   enabled: true
   image: postgres:16-alpine
   user: billing
@@ -56,6 +71,103 @@ containerSecurityContext:
   readOnlyRootFilesystem: false
   capabilities:
     drop: ["ALL"]
+
+# ---------------- 以下为 0.2.0 新增（除 migrate 外默认全部关闭） ----------------
+
+# 数据库迁移 Job（pre-install/pre-upgrade hook，总是渲染，无开关）
+# 在应用 Pod 创建之前执行 python -m app.cli init-db（幂等 Alembic upgrade head）
+migrate:
+  # 失败重试次数：需要覆盖内置 PG 从创建到就绪的窗口（重试间隔按 Job backoff 指数增长）
+  backoffLimit: 10
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+# HPA 自动扩缩容（启用后 replicaCount 失效，由 HPA 控制副本数）
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  # CPU 平均利用率目标：30 便于本地压测触发验证；生产建议 60~80
+  targetCPUUtilizationPercentage: 30
+
+# PodDisruptionBudget：maxUnavailable=0 表示节点维护/驱逐时不允许计费 API 出现不可用副本
+# （需要副本数 >= 2 才有实际意义，配合 autoscaling 使用）
+pdb:
+  enabled: false
+  maxUnavailable: 0
+
+# NetworkPolicy：入站默认拒绝，仅放行 a) 同 namespace 任意 Pod b) 监控 namespace 的 Prometheus 抓取
+networkPolicy:
+  enabled: false
+  # Prometheus（kube-prometheus-stack）所在 namespace
+  monitoringNamespace: monitoring
+
+# Kafka 用量事件消费者（python -m app.usage_consumer，单副本；优雅退出 SIGTERM）
+consumer:
+  enabled: false
+  # 计费服务 API Key 注入方式（二选一，existingSecretName 优先）：
+  # 1) apiKey 明文：写入 chart 自有 Secret 的 billing-api-key 键（演示方便；生产避免明文进 values）
+  # 2) existingSecretName + existingSecretKey：引用集群中已创建的外部 Secret（生产推荐）
+  apiKey: ""
+  existingSecretName: ""
+  existingSecretKey: billing-api-key
+  # 计费服务地址；留空默认 http://<release 全名>:<service.port>
+  billingBaseUrl: ""
+  kafka:
+    bootstrap: my-cluster-kafka-bootstrap.kafka.svc:9092
+    topic: billing-usage-events
+    groupId: billing-usage
+  # SIGTERM 优雅退出预留时间（消费者需要排空在途消息后退出）
+  terminationGracePeriodSeconds: 120
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# Prometheus 监控（依赖集群已安装 kube-prometheus-stack：CRD + Prometheus 实例 + kube-state-metrics）
+monitoring:
+  serviceMonitor:
+    enabled: false
+    interval: "30s"
+    path: /metrics
+    # Prometheus CR serviceMonitorSelector 匹配的标签（kube-prometheus-stack 默认 release: <helm release 名>）
+    # 该标签同时用于 PrometheusRule 的 ruleSelector 匹配
+    selector:
+      release: monitoring
+  rules:
+    enabled: false
+
+# 定时任务：预授权过期释放 + 对账
+# reconcile 发现问题时退出码 1 → Job Failed → 触发 BillingReconcileJobFailed 告警
+cronJobs:
+  enabled: false
+  expireReservations:
+    # 每 2 分钟释放过期预授权（docs/operations.md §2 建议 1~5 分钟粒度）
+    schedule: "*/2 * * * *"
+  reconcile:
+    # 每 10 分钟对账一次
+    schedule: "*/10 * * * *"
+  # 禁止同一 CronJob 的作业重叠执行，避免对账/释放并发
+  concurrencyPolicy: Forbid
+  restartPolicy: Never
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  backoffLimit: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
 
 nodeSelector: {}
 tolerations: []

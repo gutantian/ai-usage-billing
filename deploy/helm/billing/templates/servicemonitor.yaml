@@ -1,0 +1,29 @@
+{{- /* ServiceMonitor（values.monitoring.serviceMonitor.enabled，默认关闭）：
+     抓取计费 API Service 的 /metrics（端口名 http），间隔 30s。
+     metadata.labels 附加 values.monitoring.serviceMonitor.selector（默认 release: monitoring，
+     kube-prometheus-stack 的 Prometheus serviceMonitorSelector 约定）。
+     podTargetLabels 把 Pod 标签 app.kubernetes.io/name 复制为抓取目标标签
+     （app_kubernetes_io_name），PrometheusRule 中的 PromQL 依赖该标签约定。 */ -}}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "billing.fullname" . }}
+  labels:
+    {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+    {{- with .Values.monitoring.serviceMonitor.selector }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  podTargetLabels:
+    - app.kubernetes.io/name
+  selector:
+    matchLabels:
+      {{- include "billing.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  endpoints:
+    - port: http
+      path: {{ .Values.monitoring.serviceMonitor.path }}
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+{{- end }}

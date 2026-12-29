@@ -1,0 +1,102 @@
+{{- /* 定时任务 CronJob（values.cronJobs.enabled，默认关闭）：
+     - billing-expire-reservations：默认每 2 分钟，python -m app.cli expire-reservations
+     - billing-reconcile：默认每 10 分钟，python -m app.cli reconcile（发现问题时退出码 1）
+     具体调度见 values.yaml 的 cronJobs.*.schedule；concurrencyPolicy=Forbid 防止重叠执行；
+     镜像/env 与主 Deployment 一致（引用 ConfigMap/Secret）。 */ -}}
+{{- if .Values.cronJobs.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "billing.fullname" . }}-expire-reservations
+  labels:
+    {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cronjob
+spec:
+  schedule: {{ .Values.cronJobs.expireReservations.schedule | quote }}
+  concurrencyPolicy: {{ .Values.cronJobs.concurrencyPolicy }}
+  successfulJobsHistoryLimit: {{ .Values.cronJobs.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.cronJobs.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.cronJobs.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            {{- include "billing.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: cronjob
+        spec:
+          restartPolicy: {{ .Values.cronJobs.restartPolicy }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: expire-reservations
+              image: {{ include "billing.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "-m", "app.cli", "expire-reservations"]
+              envFrom:
+                - configMapRef:
+                    name: {{ include "billing.fullname" . }}-config
+              env:
+                - name: BILLING_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "billing.fullname" . }}-secret
+                      key: database-url
+                - name: BILLING_ADMIN_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "billing.fullname" . }}-secret
+                      key: admin-token
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              resources:
+                {{- toYaml .Values.cronJobs.resources | nindent 16 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "billing.fullname" . }}-reconcile
+  labels:
+    {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cronjob
+spec:
+  schedule: {{ .Values.cronJobs.reconcile.schedule | quote }}
+  concurrencyPolicy: {{ .Values.cronJobs.concurrencyPolicy }}
+  successfulJobsHistoryLimit: {{ .Values.cronJobs.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.cronJobs.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.cronJobs.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            {{- include "billing.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: cronjob
+        spec:
+          restartPolicy: {{ .Values.cronJobs.restartPolicy }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: reconcile
+              image: {{ include "billing.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "-m", "app.cli", "reconcile"]
+              envFrom:
+                - configMapRef:
+                    name: {{ include "billing.fullname" . }}-config
+              env:
+                - name: BILLING_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "billing.fullname" . }}-secret
+                      key: database-url
+                - name: BILLING_ADMIN_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "billing.fullname" . }}-secret
+                      key: admin-token
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              resources:
+                {{- toYaml .Values.cronJobs.resources | nindent 16 }}
+{{- end }}

@@ -1,3 +1,8 @@
+{{- /* 内置 PostgreSQL（演示用）。以 pre-install/pre-upgrade hook 创建（权重先于 migrate-job 的 -5）：
+     迁移 hook Job 必须能在普通资源创建之前连上数据库，否则 helm 会一直等 Job 完成形成死锁。
+     副作用：a) 每次 helm upgrade 会在 pre-hook 阶段重建 PG（重启，数据保留在 PVC）；
+     b) helm uninstall 不删除 hook 资源，卸载后需手动清理（见 values.yaml 注释）。
+     生产使用外部 PostgreSQL（postgres.enabled=false）即可避开以上两点。 */ -}}
 {{- if .Values.postgres.enabled }}
 apiVersion: v1
 kind: Secret
@@ -5,6 +10,11 @@ metadata:
   name: {{ include "billing.fullname" . }}-postgres
   labels:
     {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-22"
+    helm.sh/hook-delete-policy: before-hook-creation
 type: Opaque
 stringData:
   postgres-password: {{ .Values.postgres.password | quote }}
@@ -16,6 +26,10 @@ metadata:
   labels:
     {{- include "billing.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-21"
+    helm.sh/hook-delete-policy: before-hook-creation
 spec:
   clusterIP: None
   ports:
@@ -33,6 +47,10 @@ metadata:
   labels:
     {{- include "billing.labels" . | nindent 4 }}
     app.kubernetes.io/component: postgres
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: before-hook-creation
 spec:
   serviceName: {{ include "billing.fullname" . }}-postgres
   replicas: 1

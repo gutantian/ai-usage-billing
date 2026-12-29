@@ -39,7 +39,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- else if .Values.postgres.enabled -}}
 {{- printf "postgresql+psycopg://%s:%s@%s-postgres:5432/%s" .Values.postgres.user .Values.postgres.password (include "billing.fullname" .) .Values.postgres.database -}}
 {{- else -}}
-{{- fail "config.databaseUrl is required when postgres.enabled=false" -}}
+{{- /* postgres.enabled=false 且未显式配置时回退容器内 SQLite（仅演示/渲染用，不持久化）；
+     与 app/config.py 的容器内默认一致。生产必须显式设置 config.databaseUrl。 */ -}}
+{{- "sqlite:////app/data/billing.db" -}}
 {{- end -}}
 {{- end -}}
 

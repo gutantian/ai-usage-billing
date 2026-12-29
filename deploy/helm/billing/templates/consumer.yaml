@@ -1,0 +1,67 @@
+{{- /* Kafka 用量事件消费者（values.consumer.enabled，默认关闭）：单副本 Deployment。
+     - 镜像/安全上下文与主 Deployment 一致（非 root、drop ALL）；
+     - BILLING_API_KEY 注入：existingSecretName/existingSecretKey 引用外部 Secret（优先），
+       否则使用 chart Secret 的 billing-api-key 键（来自 values.consumer.apiKey 明文）；
+     - SIGTERM 优雅退出，terminationGracePeriodSeconds 默认 30。 */ -}}
+{{- if .Values.consumer.enabled }}
+{{- if and (not .Values.consumer.existingSecretName) (not .Values.consumer.apiKey) }}
+{{- fail "consumer.enabled=true requires either consumer.apiKey or consumer.existingSecretName (with optional existingSecretKey)" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "billing.fullname" . }}-consumer
+  labels:
+    {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: consumer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "billing.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: consumer
+  template:
+    metadata:
+      labels:
+        {{- include "billing.labels" . | nindent 8 }}
+        app.kubernetes.io/component: consumer
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.consumer.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: usage-consumer
+          image: {{ include "billing.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.usage_consumer"]
+          env:
+            - name: BILLING_BASE_URL
+              value: {{ .Values.consumer.billingBaseUrl | default (printf "http://%s:%v" (include "billing.fullname" .) .Values.service.port) | quote }}
+            - name: BILLING_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  {{- if .Values.consumer.existingSecretName }}
+                  name: {{ .Values.consumer.existingSecretName }}
+                  key: {{ .Values.consumer.existingSecretKey | default "billing-api-key" }}
+                  {{- else }}
+                  name: {{ include "billing.fullname" . }}-secret
+                  key: billing-api-key
+                  {{- end }}
+            - name: KAFKA_BOOTSTRAP
+              value: {{ .Values.consumer.kafka.bootstrap | quote }}
+            - name: KAFKA_TOPIC
+              value: {{ .Values.consumer.kafka.topic | quote }}
+            - name: KAFKA_GROUP_ID
+              value: {{ .Values.consumer.kafka.groupId | quote }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.consumer.resources | nindent 12 }}
+{{- end }}

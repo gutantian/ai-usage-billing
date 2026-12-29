@@ -2,7 +2,7 @@ apiVersion: v2
 name: billing
 description: Multi-tenant AI usage billing service (token + GPU-second metering)
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "0.1.0"
 keywords:
   - billing

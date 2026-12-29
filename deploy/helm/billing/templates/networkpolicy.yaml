@@ -1,0 +1,32 @@
+{{- /* NetworkPolicy（values.networkPolicy.enabled，默认关闭）：
+     入站默认拒绝，仅放行 a) 同 namespace 任意 Pod（Ingress 控制器、consumer 等）
+     b) 监控 namespace（默认 monitoring）的 Prometheus 抓取（限 service.port）。
+     仅作用于 API Pod；出站不受限制（PG/Kafka 均为出站方向）。 */ -}}
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "billing.fullname" . }}
+  labels:
+    {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "billing.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  policyTypes:
+    - Ingress
+  ingress:
+    # a) 同 namespace 任意 Pod
+    - from:
+        - podSelector: {}
+    # b) 监控 namespace 的 Prometheus 抓取（仅放行抓取端口）
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.service.port }}
+{{- end }}

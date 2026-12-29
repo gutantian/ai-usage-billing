@@ -1,0 +1,54 @@
+{{- /* 数据库迁移 Job：pre-install/pre-upgrade hook（总是渲染，无开关）。
+     - 先于 Deployment/ConfigMap/Secret 等普通资源执行，应用 Pod 启动前完成 Alembic upgrade head，
+       多副本 Deployment 不再各自迁移（docs/iac.md §2.2 生产化项）。
+     - hook 阶段本 chart 的 ConfigMap/Secret 对象尚未创建，因此 env 直接内联，
+       取值与 Deployment 完全同源（billing.databaseUrl / values）。
+     - backoffLimit 需覆盖内置 PG 从创建到就绪的窗口（PG 以更低权重的 pre-hook 创建）。 */ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "billing.fullname" . }}-migrate
+  labels:
+    {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-5"
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "billing.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "billing.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.cli", "init-db"]
+          env:
+            - name: BILLING_DATABASE_URL
+              value: {{ include "billing.databaseUrl" . | quote }}
+            - name: BILLING_ADMIN_TOKEN
+              value: {{ .Values.adminToken | quote }}
+            - name: BILLING_LOW_BALANCE_DEFAULT_USD
+              value: {{ .Values.config.lowBalanceDefaultUsd | quote }}
+            - name: BILLING_DEFAULT_MAX_OUTPUT_TOKENS
+              value: {{ .Values.config.defaultMaxOutputTokens | quote }}
+            - name: BILLING_DEFAULT_GPU_ESTIMATE_SECONDS
+              value: {{ .Values.config.defaultGpuEstimateSeconds | quote }}
+            - name: BILLING_RESERVATION_TTL_SECONDS
+              value: {{ .Values.config.reservationTtlSeconds | quote }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}

@@ -1,11 +1,19 @@
+{{- /* 计费 API Deployment。
+     0.2.0：迁移已移至 pre-install/pre-upgrade hook Job（migrate-job.yaml），
+     不再用 initContainer 执行 Alembic（多副本并发迁移问题，见 docs/iac.md §2.2）。
+     pod 标签带 component=api，Service selector 也按 component=api 收紧，
+     避免迁移/定时任务/消费者 Pod 被 Service 选中（无就绪探针的 Job Pod 会被视为 Ready）。 */ -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "billing.fullname" . }}
   labels:
     {{- include "billing.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "billing.selectorLabels" . | nindent 6 }}
@@ -13,6 +21,7 @@ spec:
     metadata:
       labels:
         {{- include "billing.labels" . | nindent 8 }}
+        app.kubernetes.io/component: api
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
@@ -23,30 +32,6 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      initContainers:
-        # 执行 Alembic 迁移（幂等）。多副本/生产建议改为独立迁移 Job 或 CI 步骤。
-        - name: migrate
-          image: {{ include "billing.image" . }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["sh", "-c", "python -m app.cli init-db"]
-          envFrom:
-            - configMapRef:
-                name: {{ include "billing.fullname" . }}-config
-          env:
-            - name: BILLING_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "billing.fullname" . }}-secret
-                  key: database-url
-            - name: BILLING_ADMIN_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "billing.fullname" . }}-secret
-                  key: admin-token
-          securityContext:
-            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
       containers:
         - name: billing
           image: {{ include "billing.image" . }}
