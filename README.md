@@ -1,7 +1,7 @@
 # AI 用量计费平台（Token + GPU 秒）
 
-<!-- TODO(W3-CI): 建仓后把 <USER> 替换为 GitHub 用户名并取消注释
-[![CI](https://github.com/<USER>/ai-usage-billing/actions/workflows/ci.yml/badge.svg)](https://github.com/<USER>/ai-usage-billing/actions/workflows/ci.yml)
+<!-- TODO(W3-CI): 创建 .github/workflows/ci.yml 后取消注释即可启用徽章
+[![CI](https://github.com/gutantian/ai-usage-billing/actions/workflows/ci.yml/badge.svg)](https://github.com/gutantian/ai-usage-billing/actions/workflows/ci.yml)
 -->
 
 一套本地可运行、可测试、可维护的多租户 AI 用量计费系统：**模型网关 → 用量采集 → 版本化价目表 → 钱包与只追加账本 → 预授权冻结/捕获/释放 → 幂等入账 → 余额预警 → 对账 → 控制台**。
