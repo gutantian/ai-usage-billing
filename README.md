@@ -1,8 +1,6 @@
 # AI 用量计费平台（Token + GPU 秒）
 
-<!-- TODO(W3-CI): 创建 .github/workflows/ci.yml 后取消注释即可启用徽章
 [![CI](https://github.com/gutantian/ai-usage-billing/actions/workflows/ci.yml/badge.svg)](https://github.com/gutantian/ai-usage-billing/actions/workflows/ci.yml)
--->
 
 一套本地可运行、可测试、可维护的多租户 AI 用量计费系统：**模型网关 → 用量采集 → 版本化价目表 → 钱包与只追加账本 → 预授权冻结/捕获/释放 → 幂等入账 → 余额预警 → 对账 → 控制台**。
 
@@ -353,7 +351,7 @@ Kubernetes（Kind/K3s）+ Helm Chart 位于 `deploy/helm/billing/`，说明与�
 | `helm lint` / `helm template`（Helm v3.16.4） | ✅ 已验证 | `1 chart(s) linted, 0 chart(s) failed`；`postgres.enabled=false` 外部库渲染正确 |
 | `docker compose up` 含 PostgreSQL 16 容器 | ⚠️ 未复核 | `postgres:16-alpine` 已改经 `docker.m.daocloud.io` 拉取成功；k3d/Helm 路径已完整验证（上行），Compose 路径待按第 10 节命令执行并 `reconcile` 复核 |
 | k3d + Helm 实际安装 | ✅ 已验证 | k3d 集群 `lab`（1 server + 3 agent，k3s v1.35.5）：Chart 0.2.0 `helm upgrade --install --wait` 成功（hook 迁移 Job 重试覆盖 PG 就绪窗口）；`/healthz` `/readyz` 200、seed、`scripts/smoke_cluster.sh` 9 步冒烟、`reconcile` 退出码 0 全通过；排障演练（Pod 删除重建/扩缩容/ErrImagePull+rollout undo）完成；证据见 `docs/evidence.md` |
-| Terraform 模块 | ❌ 未包含 | 属下一阶段路线，见 `docs/iac.md` |
+| Terraform 模块 | ✅ 已验证 | `deploy/terraform`（modules/billing + observability，envs/local-k3d）：实测接管手动 release（`terraform state list` 含 helm_release + KafkaTopic）、**二次 apply 0 变更**、PVC 数据连续（seed 幂等）；chart 0.2.2 全量开关（consumer/HPA/PDB/netpol/monitoring/cronJobs）经 values 透传上线；踩坑实录见 `docs/evidence.md` |
 
 ---
 

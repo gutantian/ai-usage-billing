@@ -20,13 +20,13 @@ spec:
       rules:
         - alert: BillingServiceUnavailable
           expr: |
-            max(up{job=~".*billing.*"}) == 0
+            absent(up{job=~".*billing.*"}) == 1 or max(up{job=~".*billing.*"}) == 0
           for: 2m
           labels:
             severity: critical
           annotations:
             summary: "Billing scrape targets are all down"
-            description: 'All Prometheus scrape targets for the billing service ({{ include "billing.fullname" . }}) have been down for 2 minutes: the process is unreachable or pods are not ready (/readyz failing usually means the database is unreachable).'
+            description: 'All Prometheus scrape targets for the billing service ({{ include "billing.fullname" . }}) have been down (or absent from endpoints) for 2 minutes: the process is unreachable, pods are not ready, or endpoints were drained. /readyz failing usually means the database is unreachable.'
             runbook_url: "https://github.com/gutantian/ai-usage-billing/blob/main/docs/monitoring.md#21-billingserviceunavailable"
         - alert: BillingHighErrorRate
           expr: |
