@@ -1,0 +1,14 @@
+.venv
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.coverage
+htmlcov
+data
+.env
+.git
+.gitignore
+tests
+*.md
+计费系统.txt
