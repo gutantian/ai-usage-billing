@@ -52,7 +52,7 @@ def test_batch_mixed_results_and_summary(client, make_tenant):
     assert by_id["e-big"]["status"] == "rejected"
     assert by_id["e-unknown"]["status"] == "failed"
     # 余额不足告警已记录
-    alerts = client.get(f"/v1/billing/alerts?status=open", headers=t["auth"]).json()["items"]
+    alerts = client.get("/v1/billing/alerts?status=open", headers=t["auth"]).json()["items"]
     assert len(alerts) == 1 and alerts[0]["type"] == "insufficient_funds"
     assert alerts[0]["metadata"]["required_nano"] == 2_500_000
 

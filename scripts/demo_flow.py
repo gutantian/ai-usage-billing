@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import socket
@@ -214,7 +213,7 @@ def main() -> int:
             second = resp.json()
             assert second["results"][0]["duplicate"] is True, second
             assert second["summary"]["duplicate"] == 1, second
-            print(f"    重复提交同一 event_id -> duplicate=True, 不重复扣费")
+            print("    重复提交同一 event_id -> duplicate=True, 不重复扣费")
 
             # 6) 账单 + 对账
             bal = http.get(f"{billing_url}/v1/billing/balance", headers=tenant_headers).json()

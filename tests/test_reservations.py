@@ -155,7 +155,6 @@ def test_release_and_capture_after_release(client, make_tenant):
     t = make_tenant(recharge="10")
     r = _authorize(client, t, input_tokens=1000, max_output_tokens=100)
     res_id = r.json()["reservation"]["id"]
-    hold = r.json()["reservation"]["amount_nano"]
 
     r = client.post(f"/v1/billing/reservations/{res_id}/release", headers=t["auth"])
     assert r.status_code == 200, r.text
@@ -228,7 +227,7 @@ def test_capture_after_hold_expired_still_charges(client, make_tenant):
     assert data["wallet"]["available_nano"] == -729_000
 
     # 产生透支告警；后续预授权被余额不足拦截
-    open_alerts = client.get(f"/v1/billing/alerts?status=open", headers=t["auth"]).json()["items"]
+    open_alerts = client.get("/v1/billing/alerts?status=open", headers=t["auth"]).json()["items"]
     assert any(a["type"] == "overdraft" for a in open_alerts)
     r = _authorize(client, t, input_tokens=10, max_output_tokens=10)
     assert r.status_code == 402

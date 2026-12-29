@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import require_admin
-from ..errors import BillingError
 from ..models import Alert, PriceBook, Tenant
 from ..money import usd_to_nano
 from ..schemas import (

@@ -9,8 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import mock_gateway
-from app.main import app as billing_app
-from integrations.litellm import billing_callback as cb
 from integrations.litellm.billing_callback import BillingCallback, build_usage_event, replay_spool_file
 
 

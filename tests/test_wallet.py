@@ -136,9 +136,9 @@ def test_low_balance_alert_lifecycle(client, make_tenant):
 
     # 再次跌破阈值 -> 生成新的 open 告警（不复用历史 resolved）
     _adjust(client, tid, "-10", description="debit")
-    alerts = client.get(f"/v1/billing/alerts?status=open", headers=t["auth"]).json()["items"]
+    alerts = client.get("/v1/billing/alerts?status=open", headers=t["auth"]).json()["items"]
     assert len(alerts) == 1 and alerts[0]["type"] == "low_balance"
-    historical = client.get(f"/v1/billing/alerts", headers=t["auth"]).json()["items"]
+    historical = client.get("/v1/billing/alerts", headers=t["auth"]).json()["items"]
     assert len(historical) == 2
 
     # 关闭阈值（PATCH null）后告警解除且不再触发
@@ -162,7 +162,7 @@ def test_low_balance_alert_lifecycle(client, make_tenant):
         headers=ADMIN_HEADERS,
     )
     assert r.status_code == 200
-    open_alert = client.get(f"/v1/billing/alerts?status=open", headers=t["auth"]).json()["items"][0]
+    open_alert = client.get("/v1/billing/alerts?status=open", headers=t["auth"]).json()["items"][0]
     r = client.post(f"/admin/v1/alerts/{open_alert['id']}/resolve", headers=ADMIN_HEADERS)
     assert r.status_code == 200 and r.json()["status"] == "resolved" and r.json()["resolved_at"]
 
@@ -230,7 +230,7 @@ def test_insufficient_funds_gate_and_credit_limit(client, make_tenant):
 
 def test_tenant_list_and_patch(client, make_tenant):
     a = make_tenant(name="List A", recharge="5", slug="list-a")
-    b = make_tenant(name="List B")
+    make_tenant(name="List B")
     items = client.get("/admin/v1/tenants", headers=ADMIN_HEADERS).json()["items"]
     assert {i["slug"] for i in items} == {"list-a", "list-b"}
     r = client.patch(f"/admin/v1/tenants/{a['id']}", json={"name": "List A2", "credit_limit_usd": "12.5"}, headers=ADMIN_HEADERS)
